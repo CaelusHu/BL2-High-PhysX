@@ -1,0 +1,16 @@
+--- a/loader/physx_loader.c
++++ b/loader/physx_loader.c
+@@ -271,6 +271,13 @@
+     if (!GetEnvironmentVariableA("PXPAR_PHYSX_PROCESSOR", v, sizeof(v))) v[0] = 0;
+     if (!_strnicmp(v, "cpu", 3)) return PC_PROC_REQ_CPU;
+     if (!_strnicmp(v, "gpu", 3)) return PC_PROC_REQ_GPU;
++    // Local opt-in for the Steam BL2 installation. Explicit environment choices win.
++    if (!v[0]) {
++        char path[MAX_PATH * 2];
++        snprintf(path, sizeof(path), "%spar_bl2_cpu.txt", g_dir);
++        if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES)
++            return PC_PROC_REQ_CPU;
++    }
+     return PC_PROC_REQ_AUTO;
+ }
+ 

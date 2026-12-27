@@ -1,0 +1,12 @@
+{
+  "DepthOfField": "True",
+  "AmbientOcclusion": "True",
+  "MaxAnisotropy": "16",
+  "FXAA": "True",
+  "FoliageDrawRadiusMultiplier": "1.000000",
+  "PopulationAdjustment": "0",
+  "TextureQuality": "0",
+  "ViewDistance": "3",
+  "NumberOfDecals": "2",
+  "PhysXLevel": "2"
+}

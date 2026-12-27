@@ -1,0 +1,19 @@
+{
+  "assets": [
+    {
+      "url": "https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz",
+      "name": "dxvk-3.2.1.tar.gz",
+      "sha256": "18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c"
+    },
+    {
+      "url": "https://github.com/villevu/UnhobbleX/releases/download/v0.0.2/UnhobbleX-0.0.2-source.zip",
+      "name": "UnhobbleX-0.0.2-source.zip",
+      "sha256": "0d60dec12d835067eca93d3cd839f2e3f85c6d3265c710580b9533a262cd9c9f"
+    }
+  ],
+  "loader_source": "658295CA601D9B1C36185DF59720CA98FECB0405E664DBD8B8F6F10B4DACA842",
+  "patched_source": "764A314C9C996D035FF375111835F263ED1F67AAF0EB6773F4A6F10B02DBEC36",
+  "steam_loader": "CADD014E68D2EDAE4E9285594FD7AE1BA7254D7994509854C1FABFBF7535746C",
+  "dxvk_x32": "A55B3977BE2D0772ACDECAB9C8DD77737CA796482CC9153EBD98E4A915BCFA99",
+  "installed_loader": "FA7EAEC5105696EE65C97BF917193311F2F38D90B196B596E7B91370234F1521"
+}
