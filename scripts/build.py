@@ -15,7 +15,7 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPS = json.loads((ROOT/'dependencies.json').read_text(encoding='utf-8-sig'))
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 NAME = 'BL2-High-PhysX-v' + VERSION
 
 
@@ -102,11 +102,8 @@ def stage(root, cache, reference):
         (payload/name).write_bytes(value.encode('ascii'))
     public = [
         'Install.cmd', 'Restore.cmd', 'Verify.cmd', 'Check.cmd',
-        'THIRD_PARTY.md', 'profiles/high.json', 'scripts/BL2.ps1',
-        'patches/bl2-cpu.patch', 'dependencies.json', 'benchmarks/README.md',
-        'benchmarks/settings.json', 'benchmarks/recalculate.py', 'benchmarks/results.csv',
-        'benchmarks/native.csv', 'benchmarks/dxvk.csv', 'benchmarks/overlay-8.csv',
-        'benchmarks/high-6.csv', 'benchmarks/high-8.csv', 'benchmarks/high-12.csv',
+        'THIRD_PARTY.md', 'scripts/BL2.ps1',
+        'patches/bl2-cpu.patch', 'dependencies.json',
     ]
     public += ['licenses/' + license for license in ('DXVK.txt', 'UnhobbleX.txt', 'Jolt.txt', 'overlay-font.txt')]
     for relative in public:
@@ -114,17 +111,12 @@ def stage(root, cache, reference):
         dest.parent.mkdir(parents=True, exist_ok=True)
         copyfile(ROOT / relative, dest)
     readme = (ROOT / 'README.md').read_text(encoding='utf-8-sig')
-    player_text, separator, notes = readme.partition('<!-- maintainer-section -->')
+    player_text, separator, _ = readme.partition('<!-- maintainer-section -->')
     if not separator:
         raise ValueError('Missing README section boundary')
-    footer = notes.strip().splitlines()[-1]
-    links = '[Third-party notices](THIRD_PARTY.md) · [Performance data](benchmarks/results.csv)'
-    player_text = '\n\n'.join([player_text.rstrip(), links, footer]) + '\n'
-    (root / 'README.md').write_text(player_text, encoding='utf-8')
-    # The manifest covers exactly seven files and the high settings preset.
+    (root / 'README.md').write_text(player_text.rstrip() + '\n', encoding='utf-8')
     files = {f.name:digest(f) for f in sorted(payload.iterdir())}
-    manifest = dict(version=VERSION,files=files,steam_loader=DEPS['steam_loader'],
-                    profile=digest(root/'profiles'/'high.json'))
+    manifest = dict(version=VERSION,files=files,steam_loader=DEPS['steam_loader'])
     (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='ascii')
     print('PhysXLoader SHA-256',files['PhysXLoader.dll'])
     return files

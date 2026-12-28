@@ -19,24 +19,32 @@ Copy-Item -LiteralPath $CleanLoader -Destination "$bin\PhysXLoader.dll"
 [IO.File]::WriteAllText("$bin\Borderlands2.exe",'placeholder')
 [IO.File]::WriteAllText("$bin\ddraw.dll",'SDK sentinel')
 [IO.File]::WriteAllText("$bin\other.txt",'do not change')
-$settings=Get-Content "$packageRoot\profiles\high.json" -Raw | ConvertFrom-Json
-$defaults=foreach($n in $settings.PSObject.Properties.Name){"$n=1"}
-$original=(@('[Info]','ResX=777','[SystemSettings]','; 测试世界','ResX=1920','ResY=1080','Unrelated=True')+$defaults+@('[SystemSettingsMobile]','PhysXLevel=0')) -join [Environment]::NewLine
-[IO.File]::WriteAllText($ini,$original,[Text.UTF8Encoding]::new($true))
-$iniHash=Hash $ini
+Assert-That (!(Test-Path -LiteralPath "$packageRoot\profiles")) 'unexpected settings profile'
+Assert-That (!(Test-Path -LiteralPath "$packageRoot\benchmarks")) 'unexpected benchmark data'
+Assert-That ($manifest.PSObject.Properties.Name -notcontains 'profile') 'unexpected profile hash'
+Assert-That ($manifest.files.PSObject.Properties.Name.Count -eq 7) 'unexpected payload'
+Assert-That ([IO.File]::ReadAllText($entry) -notmatch 'EngineIni|WillowEngine|\.ini\b|MyDocuments|SystemSettings|My Games') 'installer accesses game preferences'
+$iniHash=$null
 function Run-Step($action,[bool]$expected=$true){
     $global:LASTEXITCODE=0
     $ErrorActionPreference="Continue"
-    $log=& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy RemoteSigned -File $entry -Action $action -GameRoot $game -EngineIni $ini -Force 2>&1
+    $log=& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy RemoteSigned -File $entry -Action $action -GameRoot $game -Force 2>&1
     $ErrorActionPreference="Stop"
+    if($iniHash){
+        Assert-That ((Hash $ini) -eq $iniHash) "settings changed during $action"
+    }else{
+        Assert-That (!(Test-Path -LiteralPath $ini)) "settings created during $action"
+    }
     if(($LASTEXITCODE -eq 0) -ne $expected){throw "$action expected $expected. $log"}
     Write-Output "PASS $action (success=$expected)"
 }
 function Assert-Stock {
     Assert-That ((Hash "$bin\PhysXLoader.dll") -eq $manifest.steam_loader) 'original loader'
-    Assert-That ((Hash $ini) -eq $iniHash) 'INI was not restored exactly'
-    Assert-That (!(Test-Path -LiteralPath "$bin\d3d9.dll")) 'leftover d3d9'
+    foreach($item in $manifest.files.PSObject.Properties.Name){
+        if($item -ne 'PhysXLoader.dll'){Assert-That (!(Test-Path -LiteralPath "$bin\$item")) "leftover $item"}
+    }
     Assert-That ([IO.File]::ReadAllText("$bin\ddraw.dll") -eq 'SDK sentinel') 'SDK changed'
+    Assert-That ([IO.File]::ReadAllText("$bin\other.txt") -ceq 'do not change') 'unrelated file changed'
     Assert-That (!(Test-Path -LiteralPath $backup)) 'unexpected active backup'
 }
 Write-Output "Fixture $base"
@@ -52,35 +60,46 @@ Assert-That ([IO.File]::ReadAllText("$bin\d3d9.dll") -eq 'conflict') 'existing d
 Run-Step Install $false
 Assert-That ([IO.File]::ReadAllText("$bin\PhysXLoader.dll") -eq 'foreign') 'foreign loader lost'
 Copy-Item -LiteralPath $CleanLoader -Destination "$bin\PhysXLoader.dll" -Force
-# A duplicate section makes the destination ambiguous.
-[IO.File]::AppendAllText($ini,"$([Environment]::NewLine)[SystemSettings]$([Environment]::NewLine)ResX=2000")
-Run-Step Install $false
-[IO.File]::WriteAllText($ini,$original,[Text.UTF8Encoding]::new($true))
+# A first installation must work before the game creates any settings.
 Assert-Stock
-# Provoke a sharing violation after the binary replacements to exercise rollback.
-$hold=[IO.File]::Open($ini,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
-try {Run-Step Install $false} finally {$hold.Dispose()}
-Assert-Stock
-Assert-That (@(Get-ChildItem -LiteralPath $game -Directory -Force | Where-Object {$_.Name -like '*restored-*'}).Count -eq 1) 'expected a rolled-back install'
-Write-Output 'PASS rollback on sharing violation'
 Run-Step Install
 Run-Step Verify
-$patched=[IO.File]::ReadAllText($ini)
-Assert-That ($patched.Contains('ResX=1920') -and $patched.Contains('PhysXLevel=2') -and $patched.EndsWith("PhysXLevel=0") -and $patched.Contains('; 测试世界')) 'section or encoding'
+Run-Step Restore
+Assert-Stock
+$original="[SystemSettings]`r`nResX=1366`r`nResY=768`r`nPhysXLevel=0`r`n; 测试世界"
+[IO.File]::WriteAllText($ini,$original,[Text.Encoding]::Unicode)
+$iniHash=Hash $ini
+# Provoke a sharing violation on the loader after staging the other six files.
+$hold=[IO.File]::Open("$bin\PhysXLoader.dll",[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+try {Run-Step Install $false} finally {$hold.Dispose()}
+Assert-Stock
+Assert-That (@(Get-ChildItem -LiteralPath $game -Directory -Force | Where-Object {$_.Name -like '*restored-*'}).Count -eq 2) 'expected a rolled-back install'
+Write-Output 'PASS rollback on sharing violation'
+(Get-Item -LiteralPath $ini).IsReadOnly=$true
+try {
+    Run-Step Check
+    Run-Step Install
+    Run-Step Verify
+    $saved=@(Get-ChildItem -LiteralPath $backup -Force -Name)
+    Assert-That (!(Compare-Object @('state.json','PhysXLoader.dll') $saved)) 'unexpected backup contents'
+    $record=Get-Content -LiteralPath "$backup\state.json" -Raw | ConvertFrom-Json
+    Assert-That (!(Compare-Object @('bin','version','release') @($record.PSObject.Properties.Name))) 'unexpected installation record'
+}finally{(Get-Item -LiteralPath $ini).IsReadOnly=$false}
 Run-Step Install $false
 [IO.File]::WriteAllText("$bin\par_overlay.txt",'third-party')
+Run-Step Verify $false
 Run-Step Restore $false
 Assert-That ([IO.File]::ReadAllText("$bin\par_overlay.txt") -eq 'third-party') 'changed file lost'
 Copy-Item -LiteralPath "$packageRoot\payload\par_overlay.txt" -Destination "$bin\par_overlay.txt" -Force
 Run-Step Restore
 Assert-Stock
 Run-Step Install
-[IO.File]::WriteAllText($ini,$patched.Replace('ResX=1920','ResX=1921').Replace('PhysXLevel=2','PhysXLevel=0'),[Text.UTF8Encoding]::new($true))
-Run-Step Verify $false
+[IO.File]::WriteAllText($ini,$original.Replace('1366','1920').Replace('768','1080').Replace('PhysXLevel=0','PhysXLevel=1'))
+$iniHash=Hash $ini
+Run-Step Verify
 Run-Step Restore
-$restored=[IO.File]::ReadAllText($ini)
-Assert-That ($restored -ceq $original.Replace('ResX=1920','ResX=1921').Replace('PhysXLevel=1','PhysXLevel=0')) 'later user edits lost'
-Write-Output 'PASS preserved later edits, SDK and other sections.'
+Assert-Stock
+Write-Output 'PASS preserved user settings and SDK throughout.'
 # Remove only the fixture generated here, never a supplied path.
 if((Get-Item -LiteralPath $base).Parent.FullName -ne ([IO.Path]::GetFullPath([IO.Path]::GetTempPath())).TrimEnd('\') -or (Split-Path $base -Leaf) -notmatch '^BL2 sandbox [a-f0-9]{32}$' -or (Get-ChildItem -LiteralPath $base -Recurse -Force -Attributes ReparsePoint | Select-Object -First 1)){throw 'Unexpected fixture path'}
 [IO.Directory]::Delete($base,$true)
