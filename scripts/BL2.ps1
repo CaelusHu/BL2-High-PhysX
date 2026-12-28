@@ -8,7 +8,21 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-$names=@('d3d9.dll','PhysXLoader.dll','physx_par.txt','par_overlay.txt','par_nofps.txt','par_nokeys.txt','par_bl2_cpu.txt')
+$fixedFiles=@('d3d9.dll','PhysXLoader.dll','par_overlay.txt','par_nofps.txt','par_nokeys.txt','par_bl2_cpu.txt')
+$threadFile='physx_par.txt'
+$names=$fixedFiles+$threadFile
+function Get-PhysXThreads([int]$available) {
+    if($available -ge 12){return 8}
+    if($available -ge 7){return 6}
+    if($available -ge 5){return 4}
+    if($available -ge 2){return 2}
+    return 0
+}
+function Get-AvailableProcessors {
+    $mask=[Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity.ToInt64()
+    $allowed=([Convert]::ToString($mask,2) -replace '0','').Length
+    return [Math]::Min([Environment]::ProcessorCount,$allowed)
+}
 function Read-JsonFile($path) {
     return ([IO.File]::ReadAllText($path,[Text.Encoding]::UTF8) | ConvertFrom-Json)
 }
@@ -110,7 +124,7 @@ function Undo-Changes {
 try {
     if(!(Test-Path -LiteralPath "$root\manifest.json")){throw '此处是源码。请先构建，或下载 Releases 的完整 Windows 包并解压。'}
     $manifest=Read-JsonFile "$root\manifest.json"
-    if($manifest.version -ne '1.1.0' -or (Compare-Object $names @($manifest.files.PSObject.Properties.Name))){throw '安装清单与版本不匹配。'}
+    if($manifest.version -ne '1.1.0' -or (Compare-Object $fixedFiles @($manifest.files.PSObject.Properties.Name))){throw '安装清单与版本不匹配。'}
     if(!$GameRoot){$GameRoot=Find-Game}
     $GameRoot=(Get-Item -LiteralPath $GameRoot).FullName
     $bin=Join-Path $GameRoot 'Binaries\Win32'
@@ -121,21 +135,42 @@ try {
     Write-Host "游戏目录 $GameRoot"
     Check-Local $backup
     if($Action -in 'Check','Install'){
+        $available=Get-AvailableProcessors
+        $threads=Get-PhysXThreads $available
+        if($threads -eq 0){
+            Write-Host "可用逻辑处理器 $available，关闭 PhysX 并行计算。"
+        }else{
+            Write-Host "可用逻辑处理器 $available，PhysX 总线程数 $threads。"
+        }
+        if($env:PXPAR -or $env:PXPAR_NOHOOK){Write-Warning 'PXPAR 或 PXPAR_NOHOOK 环境变量可能覆盖本次 PhysX 并行设置。'}
         if((Get-Item -LiteralPath $loader).Attributes -band [IO.FileAttributes]::ReadOnly){throw "文件处于只读状态，请先检查 $loader"}
         if($env:PXPAR_PHYSX_PROCESSOR -and $env:PXPAR_PHYSX_PROCESSOR -ine 'cpu'){throw '环境变量 PXPAR_PHYSX_PROCESSOR 会覆盖本地 CPU 标记，已停止。'}
-    }
-    if($Action -eq 'Verify'){Verify-Installed;return}
-    Assert-Idle
-    if($Action -eq 'Restore'){
-        if(!(Test-Path -LiteralPath $cfg)){throw '本安装器在此处没有备份。请用原安装记录恢复。'}
+    }elseif(Test-Path -LiteralPath $cfg){
         foreach($file in 'state.json','PhysXLoader.dll'){Check-Local "$backup\$file"}
         $state=Read-JsonFile $cfg
         if($state.bin -ine $bin -or $state.version -ne $manifest.version -or $state.release -ne (File-Hash "$root\manifest.json")){throw '备份与当前版本或目录不符。'}
+        $threads=$state.threads
+    }elseif($Action -eq 'Restore'){
+        throw '本安装器在此处没有备份。请用原安装记录恢复。'
+    }else{
+        # Existing manual installations have no installer record.
+        $threads=([IO.File]::ReadAllText("$bin\$threadFile") -split ' ')[0]
+    }
+    if("$threads" -notmatch '^(0|2|4|6|8)$'){throw 'PhysX 线程配置无效。'}
+    $threadBytes=[Text.Encoding]::ASCII.GetBytes("$threads 0")
+    $stream=[IO.MemoryStream]::new($threadBytes)
+    try {
+        $threadHash=(Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
+    }finally{$stream.Dispose()}
+    $manifest.files | Add-Member -NotePropertyName $threadFile -NotePropertyValue $threadHash
+    if($Action -eq 'Verify'){Verify-Installed;return}
+    Assert-Idle
+    if($Action -eq 'Restore'){
         if(!$Force -and (Read-Host '输入 YES 以还原本次安装') -cne 'YES'){Write-Host '已取消。';return}
         Undo-Changes
         return
     }
-    foreach($item in $names){Check-Hash "$root\payload\$item" $manifest.files.$item}
+    foreach($item in $fixedFiles){Check-Hash "$root\payload\$item" $manifest.files.$item}
     if(Test-Path -LiteralPath $backup){throw '已有本项目备份。请先运行 Verify 或 Restore，避免覆盖旧备份。'}
     foreach($item in $names){
         Check-Local "$bin\$item"
@@ -148,16 +183,18 @@ try {
     if($Action -eq 'Check'){Write-Host '预检完成，未写入文件。';return}
     if(!$Force -and (Read-Host '输入 YES 以备份并安装到上面的游戏目录') -cne 'YES'){Write-Host '已取消。';return}
     Assert-Idle
-    $state=[ordered]@{version=$manifest.version;bin=$bin;release=(File-Hash "$root\manifest.json")}
+    $state=[ordered]@{version=$manifest.version;bin=$bin;threads=$threads;release=(File-Hash "$root\manifest.json")}
     $null=New-Item -Path $backup -ItemType Directory -ErrorAction Stop
     Copy-Item -LiteralPath $loader -Destination $backup
     Check-Hash "$backup\PhysXLoader.dll" $manifest.steam_loader
     [IO.File]::WriteAllText($cfg,($state | ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     try {
-        foreach($item in $names){
+        foreach($item in $fixedFiles){
             if($item -eq 'PhysXLoader.dll'){continue}
             [IO.File]::Copy("$root\payload\$item","$bin\$item",$false)
         }
+        $outputFile=[IO.File]::Open("$bin\$threadFile",[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
+        try {$outputFile.Write($threadBytes,0,$threadBytes.Length)} finally {$outputFile.Dispose()}
         Check-Hash $loader $manifest.steam_loader
         Replace-Bytes $loader ([IO.File]::ReadAllBytes("$root\payload\PhysXLoader.dll"))
         Verify-Installed

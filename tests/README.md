@@ -10,3 +10,5 @@ Expand-Archive $zip .\dist\test
 ~~~
 
 The sandbox uses a temporary game directory. It checks conflicts, rollback, file verification and restore with missing, read-only and edited graphics settings.
+
+It checks every thread-count boundary and detects changes to the generated `physx_par.txt` before restore.

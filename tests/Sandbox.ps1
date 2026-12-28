@@ -22,7 +22,7 @@ Copy-Item -LiteralPath $CleanLoader -Destination "$bin\PhysXLoader.dll"
 Assert-That (!(Test-Path -LiteralPath "$packageRoot\profiles")) 'unexpected settings profile'
 Assert-That (!(Test-Path -LiteralPath "$packageRoot\benchmarks")) 'unexpected benchmark data'
 Assert-That ($manifest.PSObject.Properties.Name -notcontains 'profile') 'unexpected profile hash'
-Assert-That ($manifest.files.PSObject.Properties.Name.Count -eq 7) 'unexpected payload'
+Assert-That ($manifest.files.PSObject.Properties.Name.Count -eq 6) 'unexpected payload'
 Assert-That ([IO.File]::ReadAllText($entry) -notmatch 'EngineIni|WillowEngine|\.ini\b|MyDocuments|SystemSettings|My Games') 'installer accesses game preferences'
 $iniHash=$null
 function Run-Step($action,[bool]$expected=$true){
@@ -40,13 +40,23 @@ function Run-Step($action,[bool]$expected=$true){
 }
 function Assert-Stock {
     Assert-That ((Hash "$bin\PhysXLoader.dll") -eq $manifest.steam_loader) 'original loader'
-    foreach($item in $manifest.files.PSObject.Properties.Name){
+    foreach($item in @($manifest.files.PSObject.Properties.Name)+'physx_par.txt'){
         if($item -ne 'PhysXLoader.dll'){Assert-That (!(Test-Path -LiteralPath "$bin\$item")) "leftover $item"}
     }
     Assert-That ([IO.File]::ReadAllText("$bin\ddraw.dll") -eq 'SDK sentinel') 'SDK changed'
     Assert-That ([IO.File]::ReadAllText("$bin\other.txt") -ceq 'do not change') 'unrelated file changed'
     Assert-That (!(Test-Path -LiteralPath $backup)) 'unexpected active backup'
 }
+$tokens=$null
+$errors=$null
+$tree=[Management.Automation.Language.Parser]::ParseFile($entry,[ref]$tokens,[ref]$errors)
+Assert-That (!$errors) 'installer parse error'
+$selector=$tree.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-PhysXThreads'},$true)
+. ([scriptblock]::Create($selector.Extent.Text))
+foreach($case in @(@(1,0),@(2,2),@(4,2),@(5,4),@(6,4),@(7,6),@(11,6),@(12,8),@(64,8))){
+    Assert-That ((Get-PhysXThreads $case[0]) -eq $case[1]) "unexpected preset for $($case[0]) processors"
+}
+Write-Output 'PASS all processor-count boundaries'
 Write-Output "Fixture $base"
 # Test the read-only path before exercising installation.
 Run-Step Check
@@ -63,7 +73,17 @@ Copy-Item -LiteralPath $CleanLoader -Destination "$bin\PhysXLoader.dll" -Force
 # A first installation must work before the game creates any settings.
 Assert-Stock
 Run-Step Install
+$mask=[Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity.ToInt64()
+$installedThreads=Get-PhysXThreads ([Math]::Min([Environment]::ProcessorCount,([Convert]::ToString($mask,2) -replace '0','').Length))
+$threadPath="$bin\physx_par.txt"
+Assert-That ([IO.File]::ReadAllText($threadPath) -ceq "$installedThreads 0") 'wrong processor preset'
 Run-Step Verify
+$otherPreset=if($installedThreads -eq 8){'6 0'}else{'8 0'}
+[IO.File]::WriteAllText($threadPath,$otherPreset)
+Run-Step Verify $false
+Run-Step Restore $false
+Assert-That ([IO.File]::ReadAllText($threadPath) -ceq $otherPreset) 'modified preset lost'
+[IO.File]::WriteAllText($threadPath,"$installedThreads 0")
 Run-Step Restore
 Assert-Stock
 $original="[SystemSettings]`r`nResX=1366`r`nResY=768`r`nPhysXLevel=0`r`n; 测试世界"
@@ -83,7 +103,7 @@ try {
     $saved=@(Get-ChildItem -LiteralPath $backup -Force -Name)
     Assert-That (!(Compare-Object @('state.json','PhysXLoader.dll') $saved)) 'unexpected backup contents'
     $record=Get-Content -LiteralPath "$backup\state.json" -Raw | ConvertFrom-Json
-    Assert-That (!(Compare-Object @('bin','version','release') @($record.PSObject.Properties.Name))) 'unexpected installation record'
+    Assert-That (!(Compare-Object @('bin','version','release','threads') @($record.PSObject.Properties.Name))) 'unexpected installation record'
 }finally{(Get-Item -LiteralPath $ini).IsReadOnly=$false}
 Run-Step Install $false
 [IO.File]::WriteAllText("$bin\par_overlay.txt",'third-party')

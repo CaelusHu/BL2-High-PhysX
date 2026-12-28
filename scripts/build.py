@@ -91,9 +91,8 @@ def stage(root, cache, reference):
         copyfile(loader,payload/'PhysXLoader.dll')
     for path in payload.glob('*.dll'):
         check_x86(path)
-    # Generate the quiet eight-thread preset without a machine-wide override.
+    # Generate the game-local markers without a machine-wide override.
     for name, value in {
-        'physx_par.txt': '8 0',
         'par_overlay.txt':'off',
         'par_nofps.txt':'',
         'par_nokeys.txt':'',

@@ -13,6 +13,16 @@ Each run started a separate process in a copy of the game and ran the built-in B
 | [high-6](high-6.csv), [high-8](high-8.csv), [high-12](high-12.csv) | DXVK with CPU PhysX in Exact mode. Six, eight, or twelve total threads. Plugin overlay and frame statistics disabled. |
 | [overlay-8](overlay-8.csv) | Initial eight-thread run with the overlay and statistics enabled. The cache state also differed on the repeat run. |
 
-We chose eight threads for its average FPS and 1% low in this batch. Six threads came close. Twelve had a lower 1% low. The game-local CPU marker enables parallel processing when the driver would select GPU PhysX. The overlay and statistics are off by default. Cache state varied between runs, so the overlay comparison is inconclusive.
+The installer caps PhysX at eight threads based on this batch. Six threads came close. Twelve had a lower 1% low, with most long frames near the start. The game-local CPU marker enables parallel processing when the driver would select GPU PhysX. The overlay and statistics are off by default. Cache state varied between runs, so the overlay comparison is inconclusive.
+
+| Available logical processors at installation | Total PhysX threads |
+|---|---|
+| 1 | Parallel processing off |
+| 2–4 | 2 |
+| 5–6 | 4 |
+| 7–11 | 6 |
+| 12+ | 8 |
+
+The installer counts processors available to its process. The total includes the calling thread. The lower tiers are conservative defaults for smaller CPUs.
 
 Run `python benchmarks/recalculate.py` from the source root to rebuild the summary. The script uses viewport frame intervals, averages the slowest 1% for 1% low and measures the heavy scene from 35 to 40 seconds. Most configurations ran once on a modded game copy.

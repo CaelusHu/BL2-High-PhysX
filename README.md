@@ -9,8 +9,8 @@ A performance mod for **Borderlands 2 on Windows (Steam)**. DXVK translates Dire
 Use Windows 10 or 11 with 32-bit Vulkan support. `Check.cmd` verifies the original Steam PhysX loader. Close the game and launcher first.
 
 1. Check the `v1.1.0` player ZIP against its `.sha256` file with `Get-FileHash` in PowerShell. Extract the entire ZIP outside the game folder.
-2. Run `Check.cmd`. If detection fails, drag the folder containing `Binaries\Win32\Borderlands2.exe` onto the command file. If you use a custom game folder, drag it onto each command you run.
-3. Run `Install.cmd` and type `YES`. Launch through Steam as usual.
+2. Run `Check.cmd` to preview the PhysX thread count. If game detection fails, drag the folder containing `Binaries\Win32\Borderlands2.exe` onto each command file you run.
+3. Run `Install.cmd`. It detects available logical processors and selects up to eight PhysX threads. Type `YES`. Launch through Steam as usual.
 4. After playing, exit normally and run `Verify.cmd` to check the files and review the latest DXVK and PhysX logs.
 
 ## Restore or upgrade
